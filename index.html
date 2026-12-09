@@ -497,7 +497,12 @@
   let writeTimer = null;
   let writing = Promise.resolve();
 
+  // Chrome may never answer IndexedDB requests on file:// pages: give up after a moment.
   function idb(mode, fn) {
+    return Promise.race([idbRaw(mode, fn),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('idb timeout')), 1500))]);
+  }
+  function idbRaw(mode, fn) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open('local-kanban', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('kv');
@@ -518,8 +523,8 @@
     const btn = $('fileBtn'), st = $('fileStatus');
     st.classList.remove('error');
     if (!fsSupported) {
-      btn.hidden = true;
-      st.textContent = '브라우저에만 저장 중 (파일 저장은 Chrome·Edge 지원)';
+      btn.textContent = '📁 파일에 저장';
+      st.textContent = '브라우저에만 저장 중';
       return;
     }
     if (kind === 'saved' || kind === 'connected') {
@@ -603,6 +608,10 @@
   }
 
   $('fileBtn').onclick = async () => {
+    if (!fsSupported) {
+      alert('이 브라우저는 파일 저장을 지원하지 않습니다.\nindex.html을 Chrome이나 Edge로 열어 주세요.');
+      return;
+    }
     if (fileHandle && fileReady) {
       if (!confirm(`"${fileHandle.name}" 파일 연결을 해제할까요?\n(파일과 브라우저에 저장된 할일은 그대로 남습니다)`)) return;
       fileHandle = null; fileReady = false;
@@ -616,6 +625,7 @@
   };
 
   async function initFile() {
+    setFileStatus('none');
     if (!fsSupported) return setFileStatus();
     try { fileHandle = (await idbGet('file')) || null; } catch { fileHandle = null; }
     if (!fileHandle) return setFileStatus('none');
