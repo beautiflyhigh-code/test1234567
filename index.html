@@ -54,6 +54,8 @@
   .btn:hover { border-color: var(--accent); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.danger { color: var(--danger); }
+  .file-status { font-size: 12px; color: var(--muted); }
+  .file-status.error { color: var(--danger); }
   .board {
     display: flex; gap: 16px; padding: 20px 24px; overflow-x: auto;
     align-items: flex-start;
@@ -135,6 +137,8 @@
 <header>
   <h1>📋 나의 칸반 할일</h1>
   <input id="search" class="search" type="search" placeholder="검색...">
+  <span class="file-status" id="fileStatus"></span>
+  <button class="btn" id="fileBtn" title="할일을 폴더 안의 JSON 파일에 자동 저장">📁 파일에 저장</button>
   <button class="btn" id="themeBtn" title="다크 모드 전환">🌙</button>
   <button class="btn" id="exportBtn" title="JSON 파일로 백업">내보내기</button>
   <button class="btn" id="importBtn" title="JSON 백업 불러오기">가져오기</button>
@@ -203,6 +207,7 @@
   const save = () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
     catch (e) { console.warn('저장소를 사용할 수 없어 이번 세션에만 유지됩니다.', e); }
+    scheduleFileWrite();
   };
 
   const $ = (id) => document.getElementById(id);
@@ -485,7 +490,142 @@
     } catch { alert('올바른 백업 파일이 아닙니다.'); }
   };
 
+  // ---------- file sync (File System Access API: Chrome / Edge) ----------
+  const fsSupported = 'showSaveFilePicker' in window;
+  let fileHandle = null;   // FileSystemFileHandle, remembered in IndexedDB
+  let fileReady = false;   // true when we have readwrite permission
+  let writeTimer = null;
+  let writing = Promise.resolve();
+
+  function idb(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open('local-kanban', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const tx = open.result.transaction('kv', mode);
+        const req = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  }
+  const idbGet = (k) => idb('readonly', s => s.get(k));
+  const idbSet = (k, v) => idb('readwrite', s => s.put(v, k));
+  const idbDel = (k) => idb('readwrite', s => s.delete(k));
+
+  function setFileStatus(kind) {
+    const btn = $('fileBtn'), st = $('fileStatus');
+    st.classList.remove('error');
+    if (!fsSupported) {
+      btn.hidden = true;
+      st.textContent = '브라우저에만 저장 중 (파일 저장은 Chrome·Edge 지원)';
+      return;
+    }
+    if (kind === 'saved' || kind === 'connected') {
+      btn.textContent = '📁 ' + fileHandle.name;
+      btn.title = '클릭하면 파일 연결 해제';
+      st.textContent = kind === 'saved' ? '파일에 저장됨' : '파일 연결됨';
+    } else if (kind === 'reconnect') {
+      btn.textContent = '📁 ' + fileHandle.name + ' 다시 연결';
+      btn.title = '브라우저를 다시 열면 권한을 한 번 더 허용해야 합니다';
+      st.textContent = '연결 대기 중';
+    } else if (kind === 'error') {
+      st.textContent = '⚠ 파일 저장 실패';
+      st.classList.add('error');
+    } else {
+      btn.textContent = '📁 파일에 저장';
+      btn.title = '할일을 폴더 안의 JSON 파일에 자동 저장';
+      st.textContent = '브라우저에만 저장 중';
+    }
+  }
+
+  function scheduleFileWrite() {
+    if (!fileReady) return;
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(() => {
+      const text = JSON.stringify(state, null, 2) + '\n';
+      writing = writing.then(async () => {
+        const w = await fileHandle.createWritable();
+        await w.write(text);
+        await w.close();
+        setFileStatus('saved');
+      }).catch(err => { console.error(err); setFileStatus('error'); });
+    }, 300);
+  }
+
+  async function readFileState() {
+    const text = await (await fileHandle.getFile()).text();
+    if (!text.trim()) return null;
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.columns)) throw new Error('invalid');
+    return data;
+  }
+
+  function adopt(data) {
+    state = data;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    render();
+  }
+
+  // File is the source of truth when (re)connecting a remembered file.
+  async function activateRemembered() {
+    fileReady = true;
+    try {
+      const data = await readFileState();
+      if (data) adopt(data); else scheduleFileWrite();
+      setFileStatus('connected');
+    } catch {
+      setFileStatus('error');
+      $('fileStatus').textContent = '⚠ 파일 내용을 읽을 수 없음';
+      fileReady = false;
+    }
+  }
+
+  async function connectNewFile() {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({
+        suggestedName: 'todos.json',
+        types: [{ description: 'JSON 파일', accept: { 'application/json': ['.json'] } }],
+      });
+    } catch { return; } // user cancelled
+    fileHandle = handle;
+    let existing = null;
+    try { existing = await readFileState(); } catch { existing = null; }
+    if (existing && confirm('선택한 파일에 할일이 들어 있습니다.\n[확인] 파일 내용 불러오기\n[취소] 현재 보드로 파일 덮어쓰기')) {
+      adopt(existing);
+    }
+    fileReady = true;
+    await idbSet('file', fileHandle).catch(() => {});
+    scheduleFileWrite();
+    setFileStatus('connected');
+  }
+
+  $('fileBtn').onclick = async () => {
+    if (fileHandle && fileReady) {
+      if (!confirm(`"${fileHandle.name}" 파일 연결을 해제할까요?\n(파일과 브라우저에 저장된 할일은 그대로 남습니다)`)) return;
+      fileHandle = null; fileReady = false;
+      await idbDel('file').catch(() => {});
+      setFileStatus('none');
+    } else if (fileHandle) {
+      if (await fileHandle.requestPermission({ mode: 'readwrite' }) === 'granted') await activateRemembered();
+    } else {
+      await connectNewFile();
+    }
+  };
+
+  async function initFile() {
+    if (!fsSupported) return setFileStatus();
+    try { fileHandle = (await idbGet('file')) || null; } catch { fileHandle = null; }
+    if (!fileHandle) return setFileStatus('none');
+    const perm = await fileHandle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
+    if (perm === 'granted') await activateRemembered();
+    else setFileStatus('reconnect');
+  }
+
   render();
+  initFile();
 })();
 </script>
 </body>
