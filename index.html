@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>나의 칸반 할일</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --panel: #ebecf0;
+    --card: #ffffff;
+    --text: #172b4d;
+    --muted: #6b778c;
+    --border: #dfe1e6;
+    --accent: #3b6fe0;
+    --danger: #d64545;
+    --high: #e5484d;
+    --mid: #f5a524;
+    --low: #30a46c;
+    --shadow: 0 1px 2px rgba(9,30,66,.15);
+  }
+  body.dark {
+    --bg: #1d2125;
+    --panel: #22272b;
+    --card: #2c333a;
+    --text: #dee4ea;
+    --muted: #9fadbc;
+    --border: #3a434c;
+    --shadow: 0 1px 2px rgba(0,0,0,.4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 20px; margin: 0 auto 0 0; }
+  input, select, textarea, button { font: inherit; color: inherit; }
+  .search {
+    padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); width: 220px;
+  }
+  .btn {
+    padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--danger); }
+  .board {
+    display: flex; gap: 16px; padding: 20px 24px; overflow-x: auto;
+    align-items: flex-start;
+  }
+  .column {
+    background: var(--panel); border-radius: 12px; width: 300px; flex: 0 0 300px;
+    display: flex; flex-direction: column; max-height: calc(100vh - 110px);
+  }
+  .column-head {
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px;
+  }
+  .column-head .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .column-head .title { font-weight: 700; flex: 1; cursor: text; }
+  .column-head .count {
+    font-size: 12px; color: var(--muted); background: var(--card);
+    border-radius: 10px; padding: 1px 8px;
+  }
+  .icon-btn {
+    border: none; background: none; cursor: pointer; color: var(--muted);
+    padding: 2px 6px; border-radius: 6px; font-size: 14px;
+  }
+  .icon-btn:hover { background: var(--border); color: var(--text); }
+  .cards {
+    padding: 4px 10px; overflow-y: auto; flex: 1; min-height: 40px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .column.drag-over { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  .card {
+    background: var(--card); border-radius: 8px; padding: 10px 12px;
+    box-shadow: var(--shadow); cursor: grab; border-left: 4px solid transparent;
+    word-break: break-word;
+  }
+  .card:hover { box-shadow: 0 2px 6px rgba(9,30,66,.25); }
+  .card.dragging { opacity: .4; }
+  .card.p-high { border-left-color: var(--high); }
+  .card.p-mid { border-left-color: var(--mid); }
+  .card.p-low { border-left-color: var(--low); }
+  .card .c-title { font-weight: 600; }
+  .card .c-desc { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: pre-wrap; }
+  .card .c-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+  .tag { background: var(--panel); color: var(--muted); padding: 2px 8px; border-radius: 10px; }
+  .tag.overdue { background: var(--high); color: #fff; }
+  .tag.today { background: var(--mid); color: #fff; }
+  .add-card {
+    margin: 8px 10px 12px; padding: 8px; border: none; border-radius: 8px;
+    background: transparent; color: var(--muted); cursor: pointer; text-align: left;
+  }
+  .add-card:hover { background: var(--border); color: var(--text); }
+  .add-column {
+    flex: 0 0 260px; padding: 14px; border-radius: 12px; border: 2px dashed var(--border);
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .add-column:hover { color: var(--text); border-color: var(--accent); }
+  .empty { font-size: 13px; color: var(--muted); text-align: center; padding: 10px 0; }
+
+  /* modal */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(9,30,66,.5);
+    display: none; align-items: center; justify-content: center; z-index: 10;
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    background: var(--card); border-radius: 12px; padding: 20px; width: min(480px, 92vw);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .modal h2 { margin: 0; font-size: 18px; }
+  .modal label { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .modal input, .modal textarea, .modal select {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  }
+  .modal textarea { min-height: 90px; resize: vertical; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .modal-actions .btn.danger { margin-right: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📋 나의 칸반 할일</h1>
+  <input id="search" class="search" type="search" placeholder="검색...">
+  <button class="btn" id="themeBtn" title="다크 모드 전환">🌙</button>
+  <button class="btn" id="exportBtn" title="JSON 파일로 백업">내보내기</button>
+  <button class="btn" id="importBtn" title="JSON 백업 불러오기">가져오기</button>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+</header>
+
+<main class="board" id="board"></main>
+
+<div class="overlay" id="overlay">
+  <form class="modal" id="cardForm">
+    <h2 id="modalTitle">할일 추가</h2>
+    <label>제목
+      <input id="fTitle" required maxlength="200" autocomplete="off">
+    </label>
+    <label>설명
+      <textarea id="fDesc"></textarea>
+    </label>
+    <div class="row">
+      <label>우선순위
+        <select id="fPriority">
+          <option value="">없음</option>
+          <option value="low">낮음</option>
+          <option value="mid">보통</option>
+          <option value="high">높음</option>
+        </select>
+      </label>
+      <label>마감일
+        <input id="fDue" type="date">
+      </label>
+    </div>
+    <label>열
+      <select id="fColumn"></select>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn danger" id="deleteBtn">삭제</button>
+      <button type="button" class="btn" id="cancelBtn">취소</button>
+      <button type="submit" class="btn primary">저장</button>
+    </div>
+  </form>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'local-kanban-v1';
+  const COLORS = ['#6b778c', '#3b6fe0', '#30a46c', '#f5a524', '#8e4ec6', '#e5484d'];
+  const PRIORITY_LABEL = { low: '낮음', mid: '보통', high: '높음' };
+  const PRIORITY_ORDER = { high: 0, mid: 1, low: 2, '': 3 };
+
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  const defaultState = () => ({
+    dark: false,
+    columns: [
+      { id: uid(), title: '할 일', color: COLORS[0], cards: [] },
+      { id: uid(), title: '진행 중', color: COLORS[1], cards: [] },
+      { id: uid(), title: '완료', color: COLORS[2], cards: [] },
+    ],
+  });
+
+  let state;
+  try {
+    state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || defaultState();
+    if (!Array.isArray(state.columns)) state = defaultState();
+  } catch { state = defaultState(); }
+
+  const save = () => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch (e) { console.warn('저장소를 사용할 수 없어 이번 세션에만 유지됩니다.', e); }
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const board = $('board');
+  let filter = '';
+  let editing = null; // { cardId, colId } or { colId } for new
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  function findCard(cardId) {
+    for (const col of state.columns) {
+      const idx = col.cards.findIndex(c => c.id === cardId);
+      if (idx >= 0) return { col, idx, card: col.cards[idx] };
+    }
+    return null;
+  }
+
+  // ---------- render ----------
+  function render() {
+    document.body.classList.toggle('dark', !!state.dark);
+    $('themeBtn').textContent = state.dark ? '☀️' : '🌙';
+    board.innerHTML = '';
+    const today = todayStr();
+    const q = filter.trim().toLowerCase();
+
+    state.columns.forEach((col, colIdx) => {
+      const colEl = document.createElement('section');
+      colEl.className = 'column';
+      colEl.dataset.colId = col.id;
+
+      const visible = col.cards.filter(c =>
+        !q || c.title.toLowerCase().includes(q) || (c.desc || '').toLowerCase().includes(q));
+
+      colEl.innerHTML = `
+        <div class="column-head">
+          <span class="dot" style="background:${col.color}" data-act="color" title="색상 변경"></span>
+          <span class="title" data-act="rename" title="더블클릭으로 이름 변경">${esc(col.title)}</span>
+          <span class="count">${col.cards.length}</span>
+          <button class="icon-btn" data-act="sort" title="우선순위·마감일 순 정렬">⇅</button>
+          <button class="icon-btn" data-act="left" title="왼쪽으로" ${colIdx === 0 ? 'disabled' : ''}>◀</button>
+          <button class="icon-btn" data-act="right" title="오른쪽으로" ${colIdx === state.columns.length - 1 ? 'disabled' : ''}>▶</button>
+          <button class="icon-btn" data-act="delcol" title="열 삭제">✕</button>
+        </div>
+        <div class="cards"></div>
+        <button class="add-card">+ 할일 추가</button>`;
+
+      const cardsEl = colEl.querySelector('.cards');
+      if (!visible.length) {
+        cardsEl.innerHTML = `<div class="empty">${q ? '검색 결과 없음' : '여기로 끌어다 놓으세요'}</div>`;
+      }
+      visible.forEach(card => {
+        const el = document.createElement('article');
+        el.className = 'card' + (card.priority ? ' p-' + card.priority : '');
+        el.draggable = true;
+        el.dataset.cardId = card.id;
+        let meta = '';
+        if (card.priority) meta += `<span class="tag">${PRIORITY_LABEL[card.priority]}</span>`;
+        if (card.due) {
+          const cls = card.due < today ? 'overdue' : card.due === today ? 'today' : '';
+          const label = card.due === today ? '오늘 마감' : card.due < today ? `지남 ${card.due}` : `~ ${card.due}`;
+          meta += `<span class="tag ${cls}">📅 ${label}</span>`;
+        }
+        el.innerHTML = `
+          <div class="c-title">${esc(card.title)}</div>
+          ${card.desc ? `<div class="c-desc">${esc(card.desc)}</div>` : ''}
+          ${meta ? `<div class="c-meta">${meta}</div>` : ''}`;
+        cardsEl.appendChild(el);
+      });
+
+      board.appendChild(colEl);
+    });
+
+    const addCol = document.createElement('button');
+    addCol.className = 'add-column';
+    addCol.textContent = '+ 열 추가';
+    addCol.onclick = () => {
+      const title = prompt('새 열 이름', '새 열');
+      if (!title || !title.trim()) return;
+      state.columns.push({ id: uid(), title: title.trim(), color: COLORS[state.columns.length % COLORS.length], cards: [] });
+      save(); render();
+    };
+    board.appendChild(addCol);
+  }
+
+  // ---------- column actions / card click ----------
+  board.addEventListener('click', (e) => {
+    const colEl = e.target.closest('.column');
+    if (!colEl) return;
+    const colIdx = state.columns.findIndex(c => c.id === colEl.dataset.colId);
+    const col = state.columns[colIdx];
+
+    if (e.target.closest('.add-card')) return openModal(null, col.id);
+
+    const cardEl = e.target.closest('.card');
+    if (cardEl) return openModal(cardEl.dataset.cardId);
+
+    const act = e.target.dataset.act;
+    if (act === 'color') {
+      col.color = COLORS[(COLORS.indexOf(col.color) + 1) % COLORS.length];
+    } else if (act === 'sort') {
+      col.cards.sort((a, b) =>
+        (PRIORITY_ORDER[a.priority || ''] - PRIORITY_ORDER[b.priority || '']) ||
+        ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0));
+    } else if (act === 'left' && colIdx > 0) {
+      [state.columns[colIdx - 1], state.columns[colIdx]] = [state.columns[colIdx], state.columns[colIdx - 1]];
+    } else if (act === 'right' && colIdx < state.columns.length - 1) {
+      [state.columns[colIdx + 1], state.columns[colIdx]] = [state.columns[colIdx], state.columns[colIdx + 1]];
+    } else if (act === 'delcol') {
+      const msg = col.cards.length
+        ? `"${col.title}" 열과 안에 있는 할일 ${col.cards.length}개를 삭제할까요?`
+        : `"${col.title}" 열을 삭제할까요?`;
+      if (!confirm(msg)) return;
+      state.columns.splice(colIdx, 1);
+    } else return;
+    save(); render();
+  });
+
+  board.addEventListener('dblclick', (e) => {
+    if (e.target.dataset.act !== 'rename') return;
+    const col = state.columns.find(c => c.id === e.target.closest('.column').dataset.colId);
+    const title = prompt('열 이름 변경', col.title);
+    if (!title || !title.trim()) return;
+    col.title = title.trim();
+    save(); render();
+  });
+
+  // ---------- drag & drop ----------
+  let dragId = null;
+
+  board.addEventListener('dragstart', (e) => {
+    const cardEl = e.target.closest('.card');
+    if (!cardEl) return;
+    dragId = cardEl.dataset.cardId;
+    cardEl.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragId);
+  });
+
+  board.addEventListener('dragend', () => {
+    dragId = null;
+    document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  });
+
+  board.addEventListener('dragover', (e) => {
+    const colEl = e.target.closest('.column');
+    if (!colEl || !dragId) return;
+    e.preventDefault();
+    document.querySelectorAll('.drag-over').forEach(el => el !== colEl && el.classList.remove('drag-over'));
+    colEl.classList.add('drag-over');
+
+    // live placement preview
+    const cardsEl = colEl.querySelector('.cards');
+    const dragging = document.querySelector('.card.dragging');
+    if (!dragging) return;
+    const after = [...cardsEl.querySelectorAll('.card:not(.dragging)')].find(el => {
+      const r = el.getBoundingClientRect();
+      return e.clientY < r.top + r.height / 2;
+    });
+    const empty = cardsEl.querySelector('.empty');
+    if (empty) empty.remove();
+    if (after) cardsEl.insertBefore(dragging, after); else cardsEl.appendChild(dragging);
+  });
+
+  board.addEventListener('drop', (e) => {
+    const colEl = e.target.closest('.column');
+    if (!colEl || !dragId) return;
+    e.preventDefault();
+    const found = findCard(dragId);
+    if (!found) return;
+    const target = state.columns.find(c => c.id === colEl.dataset.colId);
+    const dragging = colEl.querySelector('.card.dragging');
+    // next visible card in DOM determines position in data
+    let nextId = null;
+    if (dragging) {
+      let n = dragging.nextElementSibling;
+      while (n && !n.classList.contains('card')) n = n.nextElementSibling;
+      nextId = n ? n.dataset.cardId : null;
+    }
+    found.col.cards.splice(found.idx, 1);
+    const insertAt = nextId ? target.cards.findIndex(c => c.id === nextId) : -1;
+    if (insertAt >= 0) target.cards.splice(insertAt, 0, found.card);
+    else target.cards.push(found.card);
+    save(); render();
+  });
+
+  // ---------- modal ----------
+  const overlay = $('overlay');
+
+  function openModal(cardId, colId) {
+    const fCol = $('fColumn');
+    fCol.innerHTML = state.columns.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('');
+    if (cardId) {
+      const { col, card } = findCard(cardId);
+      editing = { cardId };
+      $('modalTitle').textContent = '할일 수정';
+      $('fTitle').value = card.title;
+      $('fDesc').value = card.desc || '';
+      $('fPriority').value = card.priority || '';
+      $('fDue').value = card.due || '';
+      fCol.value = col.id;
+      $('deleteBtn').style.display = '';
+    } else {
+      editing = { colId };
+      $('modalTitle').textContent = '할일 추가';
+      $('cardForm').reset();
+      fCol.value = colId;
+      $('deleteBtn').style.display = 'none';
+    }
+    overlay.classList.add('open');
+    setTimeout(() => $('fTitle').focus(), 0);
+  }
+
+  function closeModal() {
+    overlay.classList.remove('open');
+    editing = null;
+  }
+
+  $('cardForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const data = {
+      title: $('fTitle').value.trim(),
+      desc: $('fDesc').value.trim(),
+      priority: $('fPriority').value,
+      due: $('fDue').value,
+    };
+    if (!data.title) return;
+    const targetCol = state.columns.find(c => c.id === $('fColumn').value);
+    if (editing.cardId) {
+      const found = findCard(editing.cardId);
+      Object.assign(found.card, data);
+      if (found.col !== targetCol) {
+        found.col.cards.splice(found.idx, 1);
+        targetCol.cards.push(found.card);
+      }
+    } else {
+      targetCol.cards.push({ id: uid(), created: Date.now(), ...data });
+    }
+    save(); closeModal(); render();
+  });
+
+  $('deleteBtn').onclick = () => {
+    if (!editing?.cardId || !confirm('이 할일을 삭제할까요?')) return;
+    const found = findCard(editing.cardId);
+    found.col.cards.splice(found.idx, 1);
+    save(); closeModal(); render();
+  };
+  $('cancelBtn').onclick = closeModal;
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && overlay.classList.contains('open')) closeModal(); });
+
+  // ---------- header ----------
+  $('search').addEventListener('input', (e) => { filter = e.target.value; render(); });
+  $('themeBtn').onclick = () => { state.dark = !state.dark; save(); render(); };
+
+  $('exportBtn').onclick = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `kanban-backup-${todayStr()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!Array.isArray(data.columns)) throw new Error();
+      if (!confirm('현재 보드를 백업 파일 내용으로 바꿀까요?')) return;
+      state = data;
+      save(); render();
+    } catch { alert('올바른 백업 파일이 아닙니다.'); }
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>
